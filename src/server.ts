@@ -1,0 +1,151 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { checkPattern, CheckResult } from "./check.js";
+import { EXAMPLES, getExample } from "./examples.js";
+import { computeFoldedState, foldedPolygons } from "./folded.js";
+import { round } from "./geometry.js";
+import { CreasePattern, Notice, parsePatternInput, patternToFold, planarize, computeFaces } from "./pattern.js";
+import { creasePatternSvg, foldedSvg, svgToPngBase64 } from "./render.js";
+
+export const VERSION = "0.1.0";
+
+const INSTRUCTIONS = `Origami design tools.
+Crease patterns use the FOLD format (https://github.com/edemaine/fold) or a simple list of lines.
+Line types: M = mountain, V = valley, B = paper edge, F = flat/reference line (not folded), U = unassigned.
+Coordinates are usually on a unit square from (0,0) to (1,1), with y pointing down. If no B lines are given, the bounding rectangle is used as the paper.
+When showing results to a person, explain problems in plain language and point to the numbered markers in the image.`;
+
+const lineSchema = z.object({
+  from: z.tuple([z.number(), z.number()]).describe("Start point [x, y]"),
+  to: z.tuple([z.number(), z.number()]).describe("End point [x, y]"),
+  type: z.enum(["M", "V", "B", "F", "U"]).optional().describe("M mountain, V valley, B paper edge, F flat, U unassigned (default)"),
+});
+
+const patternInput = {
+  fold: z
+    .union([z.string(), z.record(z.string(), z.any())])
+    .optional()
+    .describe("Crease pattern in FOLD format, as an object or a JSON string. Needs vertices_coords, edges_vertices and ideally edges_assignment."),
+  lines: z.array(lineSchema).optional().describe("Alternative to `fold`: the crease pattern as a list of lines. Crossing lines are split automatically."),
+};
+
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+function image(svg: string): Content {
+  return { type: "image", data: svgToPngBase64(svg), mimeType: "image/png" };
+}
+
+function formatReport(result: CheckResult): string {
+  const s = result.stats;
+  const lines = [
+    result.summary,
+    "",
+    `Pattern: ${s.creases} creases (${s.mountains} mountain, ${s.valleys} valley${s.unassigned ? `, ${s.unassigned} unassigned` : ""}), ${s.interiorVertices} interior vertices, ${s.faces} faces.`,
+  ];
+  const errors = result.issues.filter((i) => i.severity === "error");
+  if (errors.length) {
+    lines.push("", "Problems (numbers match the orange markers on the image):");
+    errors.forEach((e, i) => lines.push(`${i + 1}. [${e.rule}] ${e.message}`));
+  }
+  const other = result.issues.filter((i) => i.severity !== "error");
+  if (other.length) {
+    lines.push("", "Notes:");
+    other.forEach((e) => lines.push(`- ${e.message}`));
+  }
+  return lines.join("\n");
+}
+
+function previews(cp: CreasePattern, result: CheckResult | null, title: string): Content[] {
+  const out: Content[] = [image(creasePatternSvg(cp, { issues: result?.issues, title: `${title}: crease pattern` }))];
+  const state = computeFoldedState(cp);
+  if (state.consistent && state.faces.length > 0) {
+    out.push(image(foldedSvg(foldedPolygons(cp, state), state.faceUp, { title: `${title}: folded shape` })));
+  }
+  return out;
+}
+
+function errorResult(err: unknown) {
+  return { isError: true, content: [{ type: "text" as const, text: `Could not read the pattern: ${err instanceof Error ? err.message : String(err)}` }] };
+}
+
+export function createServer(): McpServer {
+  const server = new McpServer({ name: "origami-mcp", version: VERSION }, { instructions: INSTRUCTIONS });
+
+  server.registerTool(
+    "check_crease_pattern",
+    {
+      title: "Check a crease pattern",
+      description:
+        "Check whether an origami crease pattern can fold flat. Tests every vertex against Maekawa's theorem, Kawasaki's theorem and the big-little-big lemma, finds creases that stop mid-paper, and checks that the folded geometry is consistent. Returns a plain-language report, an image of the pattern with numbered problem markers, and a preview of the folded shape when it folds.",
+      inputSchema: { ...patternInput, include_images: z.boolean().optional().describe("Return images (default true)") },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ fold, lines, include_images }) => {
+      try {
+        const notices: Notice[] = [];
+        const cp = parsePatternInput({ fold, lines }, notices);
+        const result = checkPattern(cp, notices);
+        const content: Content[] = [{ type: "text", text: formatReport(result) }];
+        if (include_images !== false) content.push(...previews(cp, result, "Your pattern"));
+        content.push({ type: "text", text: `Machine-readable result:\n${JSON.stringify({ flatFoldable: result.flatFoldable, stats: result.stats, issues: result.issues.map((i) => ({ ...i, at: i.at?.map((x) => round(x, 6)) })) })}` });
+        return { content };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "render_crease_pattern",
+    {
+      title: "Draw a crease pattern",
+      description:
+        "Draw an origami crease pattern as an image (mountains red dash-dot, valleys blue dashed) and, when it folds consistently, a preview of the folded shape. Also returns the cleaned-up pattern in FOLD format.",
+      inputSchema: { ...patternInput, title: z.string().optional().describe("Title shown on the image") },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ fold, lines, title }) => {
+      try {
+        const cp = parsePatternInput({ fold, lines });
+        const content: Content[] = previews(cp, null, title ?? "Pattern");
+        content.push({ type: "text", text: `FOLD:\n${JSON.stringify(patternToFold(cp, title, computeFaces(cp).faces))}` });
+        return { content };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_examples",
+    {
+      title: "List example patterns",
+      description: "List the built-in example crease patterns (classic bases and a deliberately broken one) that can be loaded with get_example.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => ({
+      content: [{ type: "text", text: EXAMPLES.map((e) => `- ${e.name}: ${e.title}. ${e.description}`).join("\n") }],
+    }),
+  );
+
+  server.registerTool(
+    "get_example",
+    {
+      title: "Get an example pattern",
+      description: "Load a built-in example crease pattern by name. Returns its image, folded preview, and FOLD data that can be passed to other tools.",
+      inputSchema: { name: z.enum(EXAMPLES.map((e) => e.name) as [string, ...string[]]).describe("Example name from list_examples") },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ name }) => {
+      const ex = getExample(name)!;
+      const cp = planarize(ex.lines());
+      const fold = patternToFold(cp, ex.title, computeFaces(cp).faces);
+      return {
+        content: [{ type: "text", text: `${ex.title}: ${ex.description}` }, ...previews(cp, null, ex.title), { type: "text", text: `FOLD:\n${JSON.stringify(fold)}` }],
+      };
+    },
+  );
+
+  return server;
+}

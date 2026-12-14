@@ -1,0 +1,49 @@
+{
+  "name": "origami-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for designing, checking and explaining origami crease patterns",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepare": "npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ToryLejns/origamimcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "origami",
+    "crease-pattern",
+    "fold"
+  ],
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/ToryLejns/origamimcp/issues"
+  },
+  "homepage": "https://github.com/ToryLejns/origamimcp#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "bin": {
+    "origami-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}
