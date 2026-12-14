@@ -101,3 +101,106 @@ export function svgToPngBase64(svg: string): string {
 function escapeXml(s: string): string {
   return s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
 }
+
+/** Flap layout: where each flap's tip sits on the square, with a circle showing the paper it uses. */
+export function flapMapSvg(
+  flaps: { label: string; position: Vec; radius: number; stub?: boolean }[],
+  activePaths: [Vec, Vec][],
+  opts: { size?: number; title?: string } = {},
+): string {
+  const size = opts.size ?? 600;
+  const f = frameFor([[0, 0], [1, 1]], size, 34);
+  const s = (size - 68) / 1;
+  const sq = [[0, 0], [1, 0], [1, 1], [0, 1]].map((p) => f.map(p as Vec)).map((p) => `${n(p[0])},${n(p[1])}`).join(" ");
+  const circles = flaps
+    .map((fl) => {
+      const c = f.map(fl.position);
+      return `<circle cx="${n(c[0])}" cy="${n(c[1])}" r="${n(fl.radius * s)}" fill="${fl.stub ? "#e5e7eb" : "#bfdbfe"}" fill-opacity="0.45" stroke="${fl.stub ? "#9ca3af" : "#1d4ed8"}" stroke-width="1.2"/>`;
+    })
+    .join("\n");
+  const paths = activePaths
+    .map(([a, b]) => {
+      const [p, q] = [f.map(a), f.map(b)];
+      return `<line x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}" stroke="#6b7280" stroke-width="1" stroke-dasharray="3 3"/>`;
+    })
+    .join("\n");
+  const labels = flaps
+    .filter((fl) => !fl.stub)
+    .map((fl) => {
+      const c = f.map(fl.position);
+      const x = Math.min(size - 70, Math.max(4, c[0] + 6));
+      const y = Math.min(size - 24, Math.max(16, c[1] - 6));
+      return `<circle cx="${n(c[0])}" cy="${n(c[1])}" r="4" fill="#1d4ed8"/><text x="${n(x)}" y="${n(y)}" font-family="sans-serif" font-size="13" font-weight="bold" fill="#111" stroke="#fff" stroke-width="3" paint-order="stroke">${escapeXml(fl.label)}</text>`;
+    })
+    .join("\n");
+  const title = opts.title ? `<text x="10" y="20" font-family="sans-serif" font-size="14" fill="#111">${escapeXml(opts.title)}</text>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+<rect width="100%" height="100%" fill="#ffffff"/>
+${title}
+<polygon points="${sq}" fill="none" stroke="#111" stroke-width="2"/>
+${circles}
+${paths}
+${labels}
+<text x="10" y="${size - 8}" font-family="sans-serif" font-size="12" fill="#333">Flap layout: each circle is the paper one flap uses (grey = small helper flaps)</text>
+</svg>`;
+}
+
+/** Stick-figure drawing of a design tree (edge lengths to scale). */
+export function stickFigureSvg(
+  nodes: { label: string; leaf: boolean }[],
+  edges: { a: number; b: number; length: number }[],
+  root: number,
+  opts: { size?: number; title?: string } = {},
+): string {
+  const size = opts.size ?? 600;
+  const adj: { to: number; len: number }[][] = nodes.map(() => []);
+  edges.forEach((e) => {
+    adj[e.a].push({ to: e.b, len: e.length });
+    adj[e.b].push({ to: e.a, len: e.length });
+  });
+  const leafCount = new Map<number, number>();
+  const count = (v: number, parent: number): number => {
+    const kids = adj[v].filter((x) => x.to !== parent);
+    const c = kids.length === 0 ? 1 : kids.reduce((s, k) => s + count(k.to, v), 0);
+    leafCount.set(v, c);
+    return c;
+  };
+  count(root, -1);
+  const pos = new Map<number, Vec>();
+  const place = (v: number, parent: number, p: Vec, a0: number, a1: number) => {
+    pos.set(v, p);
+    const kids = adj[v].filter((x) => x.to !== parent);
+    const total = kids.reduce((s, k) => s + leafCount.get(k.to)!, 0);
+    let a = a0;
+    for (const k of kids) {
+      const span = ((a1 - a0) * leafCount.get(k.to)!) / total;
+      const mid = a + span / 2;
+      place(k.to, v, [p[0] + Math.cos(mid) * k.len, p[1] + Math.sin(mid) * k.len], a, a + span);
+      a += span;
+    }
+  };
+  place(root, -1, [0, 0], -Math.PI, Math.PI);
+  const pts = [...pos.values()];
+  const f = frameFor(pts, size, 70);
+  const lines = edges
+    .map((e) => {
+      const [p, q] = [f.map(pos.get(e.a)!), f.map(pos.get(e.b)!)];
+      return `<line x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}" stroke="#1f2937" stroke-width="4" stroke-linecap="round"/>`;
+    })
+    .join("\n");
+  const dots = nodes
+    .map((nd, i) => {
+      const p = f.map(pos.get(i)!);
+      const label = nd.leaf ? `<text x="${n(p[0] + 8)}" y="${n(p[1] - 8)}" font-family="sans-serif" font-size="14" font-weight="bold" fill="#111" stroke="#fff" stroke-width="3" paint-order="stroke">${escapeXml(nd.label)}</text>` : "";
+      return `<circle cx="${n(p[0])}" cy="${n(p[1])}" r="${nd.leaf ? 6 : 4}" fill="${nd.leaf ? "#1d4ed8" : "#6b7280"}"/>${label}`;
+    })
+    .join("\n");
+  const title = opts.title ? `<text x="10" y="20" font-family="sans-serif" font-size="14" fill="#111">${escapeXml(opts.title)}</text>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+<rect width="100%" height="100%" fill="#ffffff"/>
+${title}
+${lines}
+${dots}
+<text x="10" y="${size - 8}" font-family="sans-serif" font-size="12" fill="#333">Stick figure (flap lengths to scale)</text>
+</svg>`;
+}

@@ -2,12 +2,13 @@
 
 An [MCP](https://modelcontextprotocol.io) server that helps you design, check and fold origami, from inside Claude or any other MCP client.
 
-> Status: early demo. Pattern checking works today; design from a description and folding instructions are in progress.
+> Status: early demo. Pattern checking and design from a stick figure work today; folding instructions are in progress.
 
 ## What it can do
 
 | Tool | What it does |
 | --- | --- |
+| `design_from_stick_figure` | Designs a new origami base from a stick figure (Claude turns your description into one). Uses the tree method: flaps are packed onto the square as efficiently as possible, every crease is generated, mountains and valleys are assigned, and the result is verified. |
 | `check_crease_pattern` | Checks whether a crease pattern can fold flat and explains every problem in plain language, with numbered markers on an image and a preview of the folded shape. |
 | `render_crease_pattern` | Draws a crease pattern and its folded shape, and returns a cleaned-up FOLD file. |
 | `list_examples` / `get_example` | Classic bases (waterbomb, preliminary, kite, book fold) plus a deliberately broken pattern to try the checker on. |
@@ -22,6 +23,18 @@ Every point where creases meet inside the paper is checked against the standard 
 - Creases may not stop in the middle of the paper, and the folded pieces must line up without tearing.
 
 Whether the layers can be stacked without the paper passing through itself is not fully checked yet (in general this is an NP-hard problem).
+
+There is also a `design_origami` prompt that walks Claude through turning a description ("a deer with antlers") into a stick figure and a crease pattern.
+
+### How design works
+
+1. **Stick figure.** Every pointed part (head, legs, wings, tail, antlers) is a flap; segments have relative lengths.
+2. **Packing.** Each flap needs a circle of paper proportional to its length, and flaps further apart on the stick figure must be further apart on the paper. The server maximizes the size of the finished model, optionally keeping left/right symmetry.
+3. **Helper flaps.** Small extra flaps are added until the square divides into tight triangles.
+4. **Creases.** Each triangle is filled with a rabbit-ear molecule; hinge creases are carried across the whole pattern so they line up.
+5. **Mountains and valleys** are assigned and the whole pattern is run through the checker.
+
+Flaps that would otherwise rattle loose are made longer than asked (the extra length is folded inside); the report says when that happens.
 
 ## Pattern format
 
@@ -79,7 +92,7 @@ npm run typecheck
 npm test
 ```
 
-Code layout: `src/pattern.ts` (FOLD parsing, planarizing, faces), `src/check.ts` (flat-foldability rules), `src/folded.ts` (folded geometry), `src/render.ts` (images), `src/server.ts` (MCP tools).
+Code layout: `src/pattern.ts` (FOLD parsing, planarizing, faces), `src/check.ts` (flat-foldability rules), `src/folded.ts` (folded geometry), `src/tree.ts` + `src/packing.ts` (tree method packing), `src/molecules.ts` (crease generation), `src/assign.ts` (mountain/valley), `src/design.ts` (design pipeline), `src/render.ts` (images), `src/server.ts` (MCP tools).
 
 ## License
 

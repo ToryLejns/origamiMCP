@@ -15,7 +15,7 @@ describe("MCP server", () => {
   it("lists tools", async () => {
     const c = await connect();
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["check_crease_pattern", "get_example", "list_examples", "render_crease_pattern"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["check_crease_pattern", "design_from_stick_figure", "get_example", "list_examples", "render_crease_pattern"]);
   });
   it("checks a broken pattern and returns images", async () => {
     const c = await connect();

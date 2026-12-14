@@ -5,7 +5,8 @@ import { EXAMPLES, getExample } from "./examples.js";
 import { computeFoldedState, foldedPolygons } from "./folded.js";
 import { round } from "./geometry.js";
 import { CreasePattern, Notice, parsePatternInput, patternToFold, planarize, computeFaces } from "./pattern.js";
-import { creasePatternSvg, foldedSvg, svgToPngBase64 } from "./render.js";
+import { creasePatternSvg, flapMapSvg, foldedSvg, stickFigureSvg, svgToPngBase64 } from "./render.js";
+import { designFromTree, DesignResult } from "./design.js";
 
 export const VERSION = "0.1.0";
 
@@ -147,5 +148,124 @@ export function createServer(): McpServer {
     },
   );
 
+  server.registerTool(
+    "design_from_stick_figure",
+    {
+      title: "Design an origami base from a stick figure",
+      description: DESIGN_DESCRIPTION,
+      inputSchema: {
+        name: z.string().describe("Name of the subject, such as 'deer'"),
+        nodes: z
+          .array(
+            z.object({
+              id: z.string().describe("Short unique id, such as 'head' or 'left_front_leg'"),
+              parent: z.string().optional().describe("Id of the node this one hangs from. Leave out for exactly one root node (usually the body centre)."),
+              length: z.number().positive().optional().describe("Length of the segment from this node to its parent, in any unit (only ratios matter). Default 1."),
+              label: z.string().optional().describe("Readable name shown on images, such as 'left front leg'"),
+            }),
+          )
+          .min(4)
+          .describe("The stick figure as a tree. End points (nodes with nothing hanging from them) become flaps."),
+        mirror_pairs: z
+          .array(z.tuple([z.string(), z.string()]))
+          .optional()
+          .describe("Pairs of flap ids that should be left/right mirror images, such as [['left_wing','right_wing']]. Unpaired flaps are placed on the centre line. Strongly recommended for animals."),
+        paper_size_cm: z.number().positive().optional().describe("Side of the square paper in cm, used to report real flap sizes. Default 25."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ name, nodes, mirror_pairs, paper_size_cm }) => {
+      try {
+        const r = designFromTree({ nodes, mirrorPairs: mirror_pairs });
+        return { content: designContent(r, name, paper_size_cm ?? 25) };
+      } catch (err) {
+        return { isError: true, content: [{ type: "text" as const, text: `Could not design this: ${err instanceof Error ? err.message : String(err)}` }] };
+      }
+    },
+  );
+
+  server.registerPrompt(
+    "design_origami",
+    {
+      title: "Design origami from a description",
+      description: "Turn a description of a subject (an animal, figure, etc.) into an origami crease pattern.",
+      argsSchema: { subject: z.string().describe("What to fold, for example 'a deer with antlers'") },
+    },
+    ({ subject }) => ({
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: `Design an origami model of: ${subject}.
+
+1. Imagine the subject as a stick figure. List every pointed part that needs its own flap (head, each leg, each wing, tail, horns, antlers...).
+2. Build a tree: one root at the body centre, extra internal nodes where groups of flaps meet (shoulders, hips, neck), and a length for every segment relative to the others.
+3. Pair left/right parts with mirror_pairs.
+4. Call design_from_stick_figure. Show me the stick figure, the flap layout and the crease pattern, explain in plain language how the base forms the subject, and mention any flap that came out longer than asked.`,
+          },
+        },
+      ],
+    }),
+  );
+
   return server;
+}
+
+const DESIGN_DESCRIPTION = `Design a new origami base from a stick figure using the tree method (circle/river packing, as in Robert Lang's TreeMaker).
+Turn the person's description into a tree first:
+- Every pointed part becomes a flap (a node with nothing hanging from it): head, legs, wings, tail, horns, antlers, fins.
+- Put the root at the body centre, and add internal nodes where groups of flaps meet (neck, shoulders, hips).
+- Lengths are relative: a leg twice as long as the head gets twice the length. The body segment between shoulders and hips is an edge too.
+- Use mirror_pairs for left/right parts so the design is symmetric.
+Example (lizard): body_front (root); head → body_front 1; left_front_leg → body_front 1; right_front_leg → body_front 1; body_back → body_front 1.5; left_back_leg → body_back 1; right_back_leg → body_back 1; tail → body_back 2; mirror_pairs [[left_front_leg,right_front_leg],[left_back_leg,right_back_leg]].
+The server finds the most efficient arrangement of flaps on the square, adds small helper flaps where needed, generates every crease (rabbit-ear molecules with hinges), assigns mountains and valleys, and verifies the result with the flat-foldability checker. Returns a stick-figure picture, the flap layout, the crease pattern, a size table and FOLD data.`;
+
+function designContent(r: DesignResult, name: string, paper: number): Content[] {
+  const pk = r.packing;
+  const unit = r.scale * paper;
+  const rows = r.flaps.map((f) => {
+    const longer = f.actual > f.requested * 1.001;
+    return `| ${f.label} | ${(f.actual * unit).toFixed(1)} cm | ${longer ? `longer than asked (${(f.requested * unit).toFixed(1)} cm); fold the extra length inside` : "as asked"} |`;
+  });
+  const text = [
+    r.ok ? `Designed a crease pattern for: ${name}.` : `Designed a crease pattern for ${name}, but it did not pass every check: ${r.message}`,
+    "",
+    `Efficiency: one unit of stick-figure length becomes ${unit.toFixed(1)} cm on a ${paper} cm square (scale ${r.scale.toFixed(3)}).`,
+    `Pattern: ${r.check.stats.creases} creases, ${r.check.stats.interiorVertices} interior vertices${r.stubs ? `, plus ${r.stubs} small helper flap(s) that fold away inside the model` : ""}.`,
+    `Check: ${r.check.summary}`,
+    "",
+    "| Flap | Length on the folded base | Note |",
+    "| --- | --- | --- |",
+    ...rows,
+    "",
+    "The base is uniaxial: every flap lies along one line when folded. Shape the model from it by narrowing flaps and reverse-folding legs, neck and tail into position.",
+    "Layer order (whether the paper can be stacked without passing through itself) is not checked yet.",
+  ].join("\n");
+  const leaves = pk.tree.leaves();
+  const flapMap = flapMapSvg(
+    leaves.map((l) => ({
+      label: pk.tree.nodes[l].label,
+      position: pk.pos.get(l)!,
+      radius: pk.m * pk.tree.edges[pk.tree.neighbors(l)[0].edge].length,
+      stub: pk.tree.nodes[l].synthetic,
+    })),
+    r.diagnostics.activePairs.map(([a, b]) => [pk.pos.get(a)!, pk.pos.get(b)!]),
+    { title: `${name}: flap layout` },
+  );
+  const tree = r.tree;
+  const stick = stickFigureSvg(
+    tree.nodes.map((n, i) => ({ label: n.label, leaf: tree.degree(i) === 1 })),
+    tree.edges,
+    tree.root,
+    { title: `${name}: stick figure` },
+  );
+  const fold = patternToFold(r.cp, name);
+  return [
+    { type: "text", text },
+    image(stick),
+    image(flapMap),
+    image(creasePatternSvg(r.cp, { issues: r.check.issues, title: `${name}: crease pattern` })),
+    { type: "text", text: `FOLD:\n${JSON.stringify(fold)}` },
+  ];
 }
