@@ -11,7 +11,10 @@ import { designFromTree, DesignResult } from "./design.js";
 
 export const VERSION = "0.1.0";
 
-const INSTRUCTIONS = `Origami design tools.
+const INSTRUCTIONS = `Origami tools: design new origami models, check crease patterns, and write folding instructions.
+Use these tools for ANY request about origami or paper folding, even when the person does not mention the tools: designing a model of an animal, figure or object ("make me an origami dragon", "how could I fold a deer?"), checking whether a crease pattern folds flat, drawing a crease pattern, or explaining how to fold something.
+Do not invent crease patterns or folding steps from memory: build them with these tools, which compute real geometry and verify it.
+Typical flow: origami_design (from a description) → show the images → origami_folding_instructions with the FOLD data it returns.
 Crease patterns use the FOLD format (https://github.com/edemaine/fold) or a simple list of lines.
 Line types: M = mountain, V = valley, B = paper edge, F = flat/reference line (not folded), U = unassigned.
 Coordinates are usually on a unit square from (0,0) to (1,1), with y pointing down. If no B lines are given, the bounding rectangle is used as the paper.
@@ -74,11 +77,11 @@ export function createServer(): McpServer {
   const server = new McpServer({ name: "origami-mcp", version: VERSION }, { instructions: INSTRUCTIONS });
 
   server.registerTool(
-    "check_crease_pattern",
+    "origami_check_pattern",
     {
       title: "Check a crease pattern",
       description:
-        "Check whether an origami crease pattern can fold flat. Tests every vertex against Maekawa's theorem, Kawasaki's theorem and the big-little-big lemma, finds creases that stop mid-paper, and checks that the folded geometry is consistent. Returns a plain-language report, an image of the pattern with numbered problem markers, and a preview of the folded shape when it folds.",
+        "Use when someone shares an origami crease pattern (CP) or asks whether a pattern or fold will work. Checks whether the crease pattern can fold flat. Tests every vertex against Maekawa's theorem, Kawasaki's theorem and the big-little-big lemma, finds creases that stop mid-paper, and checks that the folded geometry is consistent. Returns a plain-language report, an image of the pattern with numbered problem markers, and a preview of the folded shape when it folds.",
       inputSchema: { ...patternInput, include_images: z.boolean().optional().describe("Return images (default true)") },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -98,11 +101,11 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
-    "render_crease_pattern",
+    "origami_draw_pattern",
     {
       title: "Draw a crease pattern",
       description:
-        "Draw an origami crease pattern as an image (mountains red dash-dot, valleys blue dashed) and, when it folds consistently, a preview of the folded shape. Also returns the cleaned-up pattern in FOLD format.",
+        "Use when someone wants to see an origami crease pattern. Draws it as an image (mountains red dash-dot, valleys blue dashed) and, when it folds consistently, a preview of the folded shape. Also returns the cleaned-up pattern in FOLD format.",
       inputSchema: { ...patternInput, title: z.string().optional().describe("Title shown on the image") },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -119,10 +122,10 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
-    "list_examples",
+    "origami_list_examples",
     {
       title: "List example patterns",
-      description: "List the built-in example crease patterns (classic bases and a deliberately broken one) that can be loaded with get_example.",
+      description: "Use when someone asks about classic origami bases (waterbomb, preliminary/square base, kite, book fold) or wants an example to try. Lists the built-in example crease patterns (classic bases and a deliberately broken one) that can be loaded with origami_get_example.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -132,10 +135,10 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
-    "get_example",
+    "origami_get_example",
     {
       title: "Get an example pattern",
-      description: "Load a built-in example crease pattern by name. Returns its image, folded preview, and FOLD data that can be passed to other tools.",
+      description: "Load a classic origami base (waterbomb base, preliminary base, kite base, book fold) by name. Returns its image, folded preview, and FOLD data that can be passed to other tools.",
       inputSchema: { name: z.enum(EXAMPLES.map((e) => e.name) as [string, ...string[]]).describe("Example name from list_examples") },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -150,9 +153,9 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
-    "design_from_stick_figure",
+    "origami_design",
     {
-      title: "Design an origami base from a stick figure",
+      title: "Design origami from a description",
       description: DESIGN_DESCRIPTION,
       inputSchema: {
         name: z.string().describe("Name of the subject, such as 'deer'"),
@@ -186,11 +189,11 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
-    "folding_instructions",
+    "origami_folding_instructions",
     {
       title: "Folding instructions for a crease pattern",
       description:
-        "Turn a crease pattern into step-by-step folding instructions using the precrease-and-collapse method: each crease line is made one at a time, in an order where every line starts and ends at the paper edge or at a crease already made, with measurements for a given paper size; then the paper is collapsed. Returns numbered steps and diagram sheets. Works for any pattern, including ones from design_from_stick_figure (pass its FOLD data).",
+        "Use whenever someone asks how to fold an origami model or pattern, wants folding steps, diagrams or instructions. Turns a crease pattern into step-by-step folding instructions using the precrease-and-collapse method: each crease line is made one at a time, in an order where every line starts and ends at the paper edge or at a crease already made, with measurements for a given paper size; then the paper is collapsed. Returns numbered steps and diagram sheets. Works for any pattern, including ones from origami_design (pass its FOLD data).",
       inputSchema: {
         ...patternInput,
         paper_size_cm: z.number().positive().optional().describe("Side of the square paper in cm, used for measurements. Default 25."),
@@ -249,7 +252,7 @@ export function createServer(): McpServer {
 1. Imagine the subject as a stick figure. List every pointed part that needs its own flap (head, each leg, each wing, tail, horns, antlers...).
 2. Build a tree: one root at the body centre, extra internal nodes where groups of flaps meet (shoulders, hips, neck), and a length for every segment relative to the others.
 3. Pair left/right parts with mirror_pairs.
-4. Call design_from_stick_figure. Show me the stick figure, the flap layout and the crease pattern, explain in plain language how the base forms the subject, and mention any flap that came out longer than asked.`,
+4. Call origami_design. Show me the stick figure, the flap layout and the crease pattern, explain in plain language how the base forms the subject, and mention any flap that came out longer than asked.`,
           },
         },
       ],
@@ -259,7 +262,8 @@ export function createServer(): McpServer {
   return server;
 }
 
-const DESIGN_DESCRIPTION = `Design a new origami base from a stick figure using the tree method (circle/river packing, as in Robert Lang's TreeMaker).
+const DESIGN_DESCRIPTION = `Use this whenever someone asks to design, create, invent or make origami of anything (an animal, insect, bird, person, creature or object), e.g. "make an origami lizard", "design a crane with long legs", "how would I fold a deer?". Do not design origami from memory; call this tool.
+Designs a new origami base from a stick figure using the tree method (circle/river packing, as in Robert Lang's TreeMaker).
 Turn the person's description into a tree first:
 - Every pointed part becomes a flap (a node with nothing hanging from it): head, legs, wings, tail, horns, antlers, fins.
 - Put the root at the body centre, and add internal nodes where groups of flaps meet (neck, shoulders, hips).

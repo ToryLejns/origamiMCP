@@ -15,11 +15,11 @@ describe("MCP server", () => {
   it("lists tools", async () => {
     const c = await connect();
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["check_crease_pattern", "design_from_stick_figure", "folding_instructions", "get_example", "list_examples", "render_crease_pattern"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["origami_check_pattern", "origami_design", "origami_draw_pattern", "origami_folding_instructions", "origami_get_example", "origami_list_examples"]);
   });
   it("checks a broken pattern and returns images", async () => {
     const c = await connect();
-    const r: any = await c.callTool({ name: "check_crease_pattern", arguments: { lines: [
+    const r: any = await c.callTool({ name: "origami_check_pattern", arguments: { lines: [
       { from: [0, 0], to: [1, 1], type: "V" }, { from: [1, 0], to: [0, 1], type: "V" },
       { from: [0, 0.5], to: [1, 0.5], type: "V" }, { from: [0.5, 0], to: [0.5, 1], type: "V" } ] } });
     expect(r.content[0].text).toMatch(/Not flat-foldable/);
@@ -27,15 +27,15 @@ describe("MCP server", () => {
   });
   it("round-trips an example through check", async () => {
     const c = await connect();
-    const ex: any = await c.callTool({ name: "get_example", arguments: { name: "waterbomb_base" } });
+    const ex: any = await c.callTool({ name: "origami_get_example", arguments: { name: "waterbomb_base" } });
     const fold = ex.content.at(-1).text.replace(/^FOLD:\n/, "");
-    const r: any = await c.callTool({ name: "check_crease_pattern", arguments: { fold } });
+    const r: any = await c.callTool({ name: "origami_check_pattern", arguments: { fold } });
     expect(r.content[0].text).toMatch(/^Locally flat-foldable/);
     expect(r.content.filter((x: any) => x.type === "image").length).toBe(2);
   });
   it("reports bad input as a tool error", async () => {
     const c = await connect();
-    const r: any = await c.callTool({ name: "check_crease_pattern", arguments: { fold: "{not json" } });
+    const r: any = await c.callTool({ name: "origami_check_pattern", arguments: { fold: "{not json" } });
     expect(r.isError).toBe(true);
   });
 });
