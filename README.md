@@ -51,6 +51,8 @@ Patterns use the [FOLD format](https://github.com/edemaine/fold), the standard f
 
 `M` mountain, `V` valley, `B` paper edge, `F` flat reference line, `U` unassigned. Crossing lines are split automatically, and if no `B` lines are given the bounding rectangle is used as the paper.
 
+**Want to try it?** See [TESTING.md](TESTING.md) for setup and things to try.
+
 ## Run it
 
 Requires Node.js 18 or newer.
