@@ -3,9 +3,10 @@ import { z } from "zod";
 import { checkPattern, CheckResult } from "./check.js";
 import { EXAMPLES, getExample } from "./examples.js";
 import { computeFoldedState, foldedPolygons } from "./folded.js";
-import { round } from "./geometry.js";
+import { round, Vec } from "./geometry.js";
 import { CreasePattern, Notice, parsePatternInput, patternToFold, planarize, computeFaces } from "./pattern.js";
-import { creasePatternSvg, flapMapSvg, foldedSvg, stickFigureSvg, svgToPngBase64 } from "./render.js";
+import { creasePatternSvg, flapMapSvg, foldedSvg, instructionSheetSvg, stickFigureSvg, svgToPngBase64 } from "./render.js";
+import { buildInstructions } from "./instructions.js";
 import { designFromTree, DesignResult } from "./design.js";
 
 export const VERSION = "0.1.0";
@@ -180,6 +181,52 @@ export function createServer(): McpServer {
         return { content: designContent(r, name, paper_size_cm ?? 25) };
       } catch (err) {
         return { isError: true, content: [{ type: "text" as const, text: `Could not design this: ${err instanceof Error ? err.message : String(err)}` }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "folding_instructions",
+    {
+      title: "Folding instructions for a crease pattern",
+      description:
+        "Turn a crease pattern into step-by-step folding instructions using the precrease-and-collapse method: each crease line is made one at a time, in an order where every line starts and ends at the paper edge or at a crease already made, with measurements for a given paper size; then the paper is collapsed. Returns numbered steps and diagram sheets. Works for any pattern, including ones from design_from_stick_figure (pass its FOLD data).",
+      inputSchema: {
+        ...patternInput,
+        paper_size_cm: z.number().positive().optional().describe("Side of the square paper in cm, used for measurements. Default 25."),
+        title: z.string().optional().describe("Model name for the diagram sheets"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ fold, lines, paper_size_cm, title }) => {
+      try {
+        const notices: Notice[] = [];
+        const cp = parsePatternInput({ fold, lines }, notices);
+        const result = checkPattern(cp, notices);
+        const size = paper_size_cm ?? 25;
+        const steps = buildInstructions(cp, { paperSize: size });
+        const state = computeFoldedState(cp);
+        const folded = state.consistent ? foldedPolygons(cp, state) : null;
+        const content: Content[] = [];
+        const warn = result.flatFoldable ? "" : `Warning: this pattern does not fold flat (${result.summary}). The steps below make the creases, but the final collapse will not lie flat.\n\n`;
+        content.push({ type: "text", text: warn + steps.map((s) => `Step ${s.number}: ${s.title}\n${s.text}`).join("\n\n") });
+        // Diagram pages of up to 12 panels.
+        const doneBefore: { from: Vec; to: Vec; type: string }[][] = [];
+        const acc: { from: Vec; to: Vec; type: string }[] = [];
+        for (const s of steps) {
+          doneBefore.push([...acc]);
+          acc.push(...s.lines);
+        }
+        const drawn = steps.filter((s) => s.number > 1);
+        const perPage = 12;
+        for (let p = 0; p * perPage < drawn.length; p++) {
+          const chunk = drawn.slice(p * perPage, (p + 1) * perPage);
+          const pages = Math.ceil(drawn.length / perPage);
+          content.push(image(instructionSheetSvg(chunk, chunk.map((s) => doneBefore[s.number - 1]), folded, { title: `${title ?? "Folding diagrams"}${pages > 1 ? ` (page ${p + 1} of ${pages})` : ""}` })));
+        }
+        return { content };
+      } catch (err) {
+        return errorResult(err);
       }
     },
   );

@@ -2,13 +2,14 @@
 
 An [MCP](https://modelcontextprotocol.io) server that helps you design, check and fold origami, from inside Claude or any other MCP client.
 
-> Status: early demo. Pattern checking and design from a stick figure work today; folding instructions are in progress.
+> Status: early demo, ready for testing.
 
 ## What it can do
 
 | Tool | What it does |
 | --- | --- |
 | `design_from_stick_figure` | Designs a new origami base from a stick figure (Claude turns your description into one). Uses the tree method: flaps are packed onto the square as efficiently as possible, every crease is generated, mountains and valleys are assigned, and the result is verified. |
+| `folding_instructions` | Step-by-step instructions for any pattern (including designed ones): every crease is made one line at a time with measurements for your paper size, then the paper is collapsed. Comes with diagram sheets. |
 | `check_crease_pattern` | Checks whether a crease pattern can fold flat and explains every problem in plain language, with numbered markers on an image and a preview of the folded shape. |
 | `render_crease_pattern` | Draws a crease pattern and its folded shape, and returns a cleaned-up FOLD file. |
 | `list_examples` / `get_example` | Classic bases (waterbomb, preliminary, kite, book fold) plus a deliberately broken pattern to try the checker on. |
@@ -92,7 +93,7 @@ npm run typecheck
 npm test
 ```
 
-Code layout: `src/pattern.ts` (FOLD parsing, planarizing, faces), `src/check.ts` (flat-foldability rules), `src/folded.ts` (folded geometry), `src/tree.ts` + `src/packing.ts` (tree method packing), `src/molecules.ts` (crease generation), `src/assign.ts` (mountain/valley), `src/design.ts` (design pipeline), `src/render.ts` (images), `src/server.ts` (MCP tools).
+Code layout: `src/pattern.ts` (FOLD parsing, planarizing, faces), `src/check.ts` (flat-foldability rules), `src/folded.ts` (folded geometry), `src/tree.ts` + `src/packing.ts` (tree method packing), `src/molecules.ts` (crease generation), `src/assign.ts` (mountain/valley), `src/design.ts` (design pipeline), `src/instructions.ts` (folding instructions), `src/render.ts` (images), `src/server.ts` (MCP tools).
 
 ## License
 

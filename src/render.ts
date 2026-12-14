@@ -204,3 +204,65 @@ ${dots}
 <text x="10" y="${size - 8}" font-family="sans-serif" font-size="12" fill="#333">Stick figure (flap lengths to scale)</text>
 </svg>`;
 }
+
+/** One page of step-by-step diagrams arranged in a grid. */
+export function instructionSheetSvg(
+  steps: { number: number; title: string; lines: { from: Vec; to: Vec; type: string }[]; kind: string }[],
+  done: { from: Vec; to: Vec; type: string }[][],
+  folded: Vec[][] | null,
+  opts: { columns?: number; panel?: number; title?: string } = {},
+): string {
+  const cols = opts.columns ?? 3;
+  const panel = opts.panel ?? 300;
+  const rows = Math.ceil(steps.length / cols);
+  const head = opts.title ? 34 : 0;
+  const W = cols * panel;
+  const H = rows * panel + head;
+  const parts: string[] = [];
+  steps.forEach((st, i) => {
+    const ox = (i % cols) * panel;
+    const oy = head + Math.floor(i / cols) * panel;
+    const pad = 28;
+    const s = panel - 2 * pad;
+    const map = (p: Vec): Vec => [ox + pad + p[0] * s, oy + pad + 8 + p[1] * s * 0.94];
+    parts.push(`<rect x="${ox + 4}" y="${oy + 4}" width="${panel - 8}" height="${panel - 8}" rx="8" fill="#fafafa" stroke="#e5e7eb"/>`);
+    parts.push(`<text x="${ox + 12}" y="${oy + 24}" font-family="sans-serif" font-size="13" font-weight="bold" fill="#111">${st.number}. ${escapeXml(st.title)}</text>`);
+    if (st.kind === "collapse" && folded) {
+      const pts = folded.flat();
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const span = Math.max(x1 - x0, y1 - y0, 1e-9);
+      const k = (s * 0.9) / span;
+      const fx = (p: Vec): Vec => [ox + panel / 2 + (p[0] - (x0 + x1) / 2) * k, oy + panel / 2 + 10 + (p[1] - (y0 + y1) / 2) * k];
+      for (const poly of folded) {
+        const ptsStr = poly.map(fx).map((p) => `${n(p[0])},${n(p[1])}`).join(" ");
+        parts.push(`<polygon points="${ptsStr}" fill="#3b82f6" fill-opacity="0.2" stroke="#1f2937" stroke-width="0.6" stroke-opacity="0.5"/>`);
+      }
+      return;
+    }
+    const sq = ([[0, 0], [1, 0], [1, 1], [0, 1]] as Vec[]).map(map).map((p) => `${n(p[0])},${n(p[1])}`).join(" ");
+    parts.push(`<polygon points="${sq}" fill="#fff" stroke="#111" stroke-width="1.5"/>`);
+    for (const l of done[i] ?? []) {
+      const [p, q] = [map(l.from), map(l.to)];
+      parts.push(`<line x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}" stroke="#c7cbd1" stroke-width="0.8"/>`);
+    }
+    st.lines.forEach((l, k) => {
+      const st2 = STYLE[l.type] ?? STYLE.U;
+      const [p, q] = [map(l.from), map(l.to)];
+      parts.push(`<line x1="${n(p[0])}" y1="${n(p[1])}" x2="${n(q[0])}" y2="${n(q[1])}" stroke="${st2.stroke}" stroke-width="2.4"${st2.dash ? ` stroke-dasharray="${st2.dash}"` : ""} stroke-linecap="round"/>`);
+      parts.push(`<circle cx="${n(p[0])}" cy="${n(p[1])}" r="3" fill="${st2.stroke}"/><circle cx="${n(q[0])}" cy="${n(q[1])}" r="3" fill="${st2.stroke}"/>`);
+      if (st.lines.length > 1) {
+        const mx = (p[0] + q[0]) / 2;
+        const my = (p[1] + q[1]) / 2;
+        parts.push(`<text x="${n(mx + 3)}" y="${n(my - 3)}" font-family="sans-serif" font-size="11" font-weight="bold" fill="#111" stroke="#fff" stroke-width="2.5" paint-order="stroke">${k + 1}</text>`);
+      }
+    });
+  });
+  const title = opts.title ? `<text x="10" y="24" font-family="sans-serif" font-size="16" font-weight="bold" fill="#111">${escapeXml(opts.title)}</text>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+<rect width="100%" height="100%" fill="#ffffff"/>
+${title}
+${parts.join("\n")}
+</svg>`;
+}
